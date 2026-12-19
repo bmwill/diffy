@@ -629,3 +629,45 @@ This is line 2 also changed.
         );
     }
 }
+
+#[test]
+fn custom_conflict_labels() {
+    let mut options = MergeOptions::new();
+    options
+        .set_ours_label(String::from("local file"))
+        .set_ancestor_label("原文")
+        .set_theirs_label("remote.txt")
+        .set_conflict_marker_length(3)
+        .set_incomplete_hunk_style(IncompleteHunkStyle::Git);
+
+    let expected = "<<< local file\nleft\n||| 原文\nbase\n===\nright\n>>> remote.txt\n";
+    assert_eq!(
+        options.merge("base", "left", "right").unwrap_err(),
+        expected
+    );
+    assert_eq!(
+        options.merge_bytes(b"base", b"left", b"right").unwrap_err(),
+        expected.as_bytes()
+    );
+}
+
+#[test]
+fn merge_style_omits_ancestor_label_and_keeps_unset_defaults() {
+    let mut options = MergeOptions::new();
+    options
+        .set_conflict_style(ConflictStyle::Merge)
+        .set_ancestor_label("base.txt")
+        .set_theirs_label("upstream");
+
+    let expected = "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> upstream\n";
+    assert_eq!(
+        options.merge("base\n", "left\n", "right\n").unwrap_err(),
+        expected
+    );
+    assert_eq!(
+        options
+            .merge_bytes(b"base\n", b"left\n", b"right\n")
+            .unwrap_err(),
+        expected.as_bytes()
+    );
+}

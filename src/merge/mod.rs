@@ -3,6 +3,7 @@ use crate::range::DiffRange;
 use crate::range::Range;
 use crate::range::SliceLike;
 use crate::utils::Classifier;
+use alloc::borrow::Cow;
 use alloc::fmt;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -160,18 +161,20 @@ pub enum IncompleteHunkStyle {
 /// let mut options = MergeOptions::new();
 /// options
 ///     .set_conflict_style(ConflictStyle::Merge)
-///     .set_conflict_marker_length(5);
+///     .set_conflict_marker_length(5)
+///     .set_ours_label("local.txt")
+///     .set_theirs_label("remote.txt");
 ///
 /// let conflict = options.merge("value\n", "ours\n", "theirs\n").unwrap_err();
 ///
 /// assert_eq!(
 ///     conflict,
 ///     "\
-/// <<<<< ours
+/// <<<<< local.txt
 /// ours
 /// =====
 /// theirs
-/// >>>>> theirs
+/// >>>>> remote.txt
 /// ",
 /// );
 /// ```
@@ -180,6 +183,9 @@ pub struct MergeOptions {
     conflict_marker_length: usize,
     style: ConflictStyle,
     incomplete_hunk_style: IncompleteHunkStyle,
+    ours_label: Cow<'static, str>,
+    ancestor_label: Cow<'static, str>,
+    theirs_label: Cow<'static, str>,
 }
 
 impl MergeOptions {
@@ -189,11 +195,17 @@ impl MergeOptions {
     /// * conflict_marker_length = 7
     /// * style = ConflictStyle::Diff3
     /// * incomplete_hunk_style = IncompleteHunkStyle::Diff3
+    /// * ours_label = "ours"
+    /// * ancestor_label = "original"
+    /// * theirs_label = "theirs"
     pub fn new() -> Self {
         Self {
             conflict_marker_length: DEFAULT_CONFLICT_MARKER_LENGTH,
             style: ConflictStyle::Diff3,
             incomplete_hunk_style: IncompleteHunkStyle::Diff3,
+            ours_label: Cow::Borrowed("ours"),
+            ancestor_label: Cow::Borrowed("original"),
+            theirs_label: Cow::Borrowed("theirs"),
         }
     }
 
@@ -213,6 +225,39 @@ impl MergeOptions {
     /// ends in an incomplete line
     pub fn set_incomplete_hunk_style(&mut self, style: IncompleteHunkStyle) -> &mut Self {
         self.incomplete_hunk_style = style;
+        self
+    }
+
+    /// Set the label for the opening conflict marker (`<`).
+    ///
+    /// The label is inserted verbatim and defaults to "ours".
+    pub fn set_ours_label<T>(&mut self, label: T) -> &mut Self
+    where
+        T: Into<Cow<'static, str>>,
+    {
+        self.ours_label = label.into();
+        self
+    }
+
+    /// Set the label for the ancestor conflict marker (`|`) in diff3 style.
+    ///
+    /// The label is inserted verbatim and defaults to "original".
+    pub fn set_ancestor_label<T>(&mut self, label: T) -> &mut Self
+    where
+        T: Into<Cow<'static, str>>,
+    {
+        self.ancestor_label = label.into();
+        self
+    }
+
+    /// Set the label for the closing conflict marker (`>`).
+    ///
+    /// The label is inserted verbatim and defaults to "theirs".
+    pub fn set_theirs_label<T>(&mut self, label: T) -> &mut Self
+    where
+        T: Into<Cow<'static, str>>,
+    {
+        self.theirs_label = label.into();
         self
     }
 
@@ -237,15 +282,7 @@ impl MergeOptions {
 
         cleanup_conflicts(&mut merge);
 
-        output_result(
-            &ancestor_lines,
-            &our_lines,
-            &their_lines,
-            &merge,
-            self.conflict_marker_length,
-            self.style,
-            self.incomplete_hunk_style,
-        )
+        output_result(&ancestor_lines, &our_lines, &their_lines, &merge, self)
     }
 
     /// Perform a 3-way merge between potentially non-utf8 texts
@@ -269,15 +306,7 @@ impl MergeOptions {
 
         cleanup_conflicts(&mut merge);
 
-        output_result_bytes(
-            &ancestor_lines,
-            &our_lines,
-            &their_lines,
-            &merge,
-            self.conflict_marker_length,
-            self.style,
-            self.incomplete_hunk_style,
-        )
+        output_result_bytes(&ancestor_lines, &our_lines, &their_lines, &merge, self)
     }
 }
 
@@ -600,10 +629,10 @@ fn output_result<'a, T: ?Sized>(
     ours: &[&'a str],
     theirs: &[&'a str],
     merge: &[MergeRange<T>],
-    marker_len: usize,
-    style: ConflictStyle,
-    incomplete_hunk_style: IncompleteHunkStyle,
+    options: &MergeOptions,
 ) -> Result<String, String> {
+    let marker_len = options.conflict_marker_length;
+    let incomplete_hunk_style = options.incomplete_hunk_style;
     let mut conflicts = 0;
     let mut output = String::new();
 
@@ -617,17 +646,17 @@ fn output_result<'a, T: ?Sized>(
                     &mut output,
                     '<',
                     marker_len,
-                    Some("ours"),
+                    Some(&options.ours_label),
                     incomplete_hunk_style,
                 );
                 output.extend(ours[ours_range.range()].iter().copied());
 
-                if let ConflictStyle::Diff3 = style {
+                if let ConflictStyle::Diff3 = options.style {
                     add_conflict_marker(
                         &mut output,
                         '|',
                         marker_len,
-                        Some("original"),
+                        Some(&options.ancestor_label),
                         incomplete_hunk_style,
                     );
                     output.extend(ancestor[ancestor_range.range()].iter().copied());
@@ -639,7 +668,7 @@ fn output_result<'a, T: ?Sized>(
                     &mut output,
                     '>',
                     marker_len,
-                    Some("theirs"),
+                    Some(&options.theirs_label),
                     incomplete_hunk_style,
                 );
                 conflicts += 1;
@@ -692,10 +721,10 @@ fn output_result_bytes<'a, T: ?Sized>(
     ours: &[&'a [u8]],
     theirs: &[&'a [u8]],
     merge: &[MergeRange<T>],
-    marker_len: usize,
-    style: ConflictStyle,
-    incomplete_hunk_style: IncompleteHunkStyle,
+    options: &MergeOptions,
 ) -> Result<Vec<u8>, Vec<u8>> {
+    let marker_len = options.conflict_marker_length;
+    let incomplete_hunk_style = options.incomplete_hunk_style;
     let mut conflicts = 0;
     let mut output: Vec<u8> = Vec::new();
 
@@ -711,19 +740,19 @@ fn output_result_bytes<'a, T: ?Sized>(
                     &mut output,
                     b'<',
                     marker_len,
-                    Some(b"ours"),
+                    Some(options.ours_label.as_bytes()),
                     incomplete_hunk_style,
                 );
                 ours[ours_range.range()]
                     .iter()
                     .for_each(|line| output.extend_from_slice(line));
 
-                if let ConflictStyle::Diff3 = style {
+                if let ConflictStyle::Diff3 = options.style {
                     add_conflict_marker_bytes(
                         &mut output,
                         b'|',
                         marker_len,
-                        Some(b"original"),
+                        Some(options.ancestor_label.as_bytes()),
                         incomplete_hunk_style,
                     );
                     ancestor[ancestor_range.range()]
@@ -745,7 +774,7 @@ fn output_result_bytes<'a, T: ?Sized>(
                     &mut output,
                     b'>',
                     marker_len,
-                    Some(b"theirs"),
+                    Some(options.theirs_label.as_bytes()),
                     incomplete_hunk_style,
                 );
                 conflicts += 1;
