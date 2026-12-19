@@ -88,6 +88,7 @@ fn find_middle_snake<T: PartialEq>(
     vf: &mut V,
     vb: &mut V,
 ) -> (isize, Snake) {
+    let (old, new) = (old.as_slice(), new.as_slice());
     let n = old.len();
     let m = new.len();
 
@@ -96,11 +97,6 @@ fn find_middle_snake<T: PartialEq>(
     let delta = n as isize - m as isize;
     let odd = delta & 1 == 1;
 
-    // The initial point at (0, -1)
-    vf[1] = 0;
-    // The initial point at (N, M+1)
-    vb[1] = 0;
-
     // We only need to explore ceil(D/2) + 1
     let d_max = max_d(n, m);
     assert!(vf.len() >= d_max);
@@ -108,21 +104,20 @@ fn find_middle_snake<T: PartialEq>(
 
     for d in 0..d_max as isize {
         // Forward path
+        let mut above = 0;
+        vf[-d - 1] = usize::MAX;
         for k in (-d..=d).rev().step_by(2) {
-            let mut x = if k == -d || (k != d && vf[k - 1] < vf[k + 1]) {
-                vf[k + 1]
-            } else {
-                vf[k - 1] + 1
-            };
+            let below = vf[k - 1];
+            let mut x = below.wrapping_add(1).max(above);
+            above = below;
             let mut y = (x as isize - k) as usize;
 
             // The coordinate of the start of a snake
             let (x0, y0) = (x, y);
             //  While these sequences are identical, keep moving through the graph with no cost
-            if let (Some(s1), Some(s2)) = (old.get(x..), new.get(y..)) {
-                let advance = s1.common_prefix_len(s2);
-                x += advance;
-                y += advance;
+            while x < n && y < m && old[x] == new[y] {
+                x += 1;
+                y += 1;
             }
 
             // This is the new best x value
@@ -146,20 +141,19 @@ fn find_middle_snake<T: PartialEq>(
         }
 
         // Backward path
+        let mut above = 0;
+        vb[-d - 1] = usize::MAX;
         for k in (-d..=d).rev().step_by(2) {
-            let mut x = if k == -d || (k != d && vb[k - 1] < vb[k + 1]) {
-                vb[k + 1]
-            } else {
-                vb[k - 1] + 1
-            };
+            let below = vb[k - 1];
+            let mut x = below.wrapping_add(1).max(above);
+            above = below;
             let mut y = (x as isize - k) as usize;
 
             // The coordinate of the start of a snake
             let (x0, y0) = (x, y);
-            if x < n && y < m {
-                let advance = old.slice(..n - x).common_suffix_len(new.slice(..m - y));
-                x += advance;
-                y += advance;
+            while x < n && y < m && old[n - x - 1] == new[m - y - 1] {
+                x += 1;
+                y += 1;
             }
 
             // This is the new best x value

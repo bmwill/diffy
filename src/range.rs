@@ -74,15 +74,6 @@ impl<'a, T: ?Sized> Range<'a, T> {
         }
     }
 
-    pub fn get(&self, bounds: impl RangeBounds) -> Option<Self> {
-        let (offset, len) = bounds.try_index(self.len)?;
-        Some(Range {
-            inner: self.inner,
-            offset: self.offset + offset,
-            len,
-        })
-    }
-
     pub fn split_at(&self, mid: usize) -> (Self, Self) {
         (self.slice(..mid), self.slice(mid..))
     }
