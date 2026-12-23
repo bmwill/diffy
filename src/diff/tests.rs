@@ -470,6 +470,22 @@ The door of all subtleties!
 }
 
 #[test]
+fn apply_deletion_without_context() {
+    let old = "a\nb\na\nc\n";
+    let new = "a\nb\nc\n";
+    let expected = "\
+--- original
++++ modified
+@@ -3 +2,0 @@
+-a
+";
+    let mut opts = DiffOptions::default();
+    opts.set_context_len(0);
+    // The third line has to go, not the first one, which has the same text.
+    assert_patch!(opts, old, new, expected);
+}
+
+#[test]
 fn no_newline_at_eof() {
     let old = "old line";
     let new = "new line";

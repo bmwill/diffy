@@ -178,7 +178,15 @@ fn find_position<T: PartialEq + ?Sized>(
 ) -> Option<usize> {
     // In order to avoid searching through positions which are out of bounds of the image,
     // clamp the starting position based on the length of the image
-    let pos = cmp::min(hunk.new_range().start().saturating_sub(1), image.len());
+    //
+    // An empty range names the line before it: "+3,0" is the place after line 3.
+    let range = hunk.new_range();
+    let start = if range.is_empty() {
+        range.start()
+    } else {
+        range.start().saturating_sub(1)
+    };
+    let pos = cmp::min(start, image.len());
 
     // Create an iterator that starts with 'pos' and then interleaves
     // moving pos backward/foward by one.
